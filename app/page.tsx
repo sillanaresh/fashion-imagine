@@ -6,6 +6,7 @@ import ImageUploader, { type UploadedImage } from '@/components/ImageUploader';
 import ModelSelector from '@/components/ModelSelector';
 import ResultDisplay, { type Look, type ResultError, type ResultErrorCode } from '@/components/ResultDisplay';
 import FashionMark from '@/components/FashionMark';
+import { PICTURES_PER_DAY } from '@/lib/device-guardrails';
 import { DEFAULT_TRY_ON_MODEL_ID, TRY_ON_MODELS, type TryOnModelId } from '@/lib/model-catalog';
 
 type TryOnResponse = {
@@ -13,9 +14,11 @@ type TryOnResponse = {
   error?: string;
   code?: ResultErrorCode;
   model?: { name: string };
+  picturesLeft?: number;
 };
 
 type UsageResponse = {
+  picturesLeft?: number;
   generationUsedToday?: boolean;
   gptGenerationUsedToday?: boolean;
   interestRegistered?: boolean;
@@ -35,6 +38,7 @@ export default function Home() {
   const [shownId, setShownId] = useState<number | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<ResultError | null>(null);
+  const [picturesLeft, setPicturesLeft] = useState(PICTURES_PER_DAY);
   const [gptLimitUsed, setGptLimitUsed] = useState(false);
   const [interestSelected, setInterestSelected] = useState(false);
   const [isInterestSaving, setIsInterestSaving] = useState(false);
@@ -43,8 +47,9 @@ export default function Home() {
 
   const model = useMemo(() => TRY_ON_MODELS.find((item) => item.id === modelId)!, [modelId]);
   const isGpt = model.tier === 'quality';
-  const isOverLimit = isGpt && gptLimitUsed;
-  const canGenerate = Boolean(person && garment && !isProcessing && !isOverLimit);
+  const isDone = picturesLeft === 0;
+  const isOverLimit = isGpt && gptLimitUsed && !isDone;
+  const canGenerate = Boolean(person && garment && !isProcessing && !isOverLimit && !isDone);
 
   useEffect(() => {
     const usedHere = window.localStorage.getItem(LOCAL_GPT_GENERATION_DAY_KEY) === getTodayKey();
@@ -58,6 +63,7 @@ export default function Home() {
           return;
         }
 
+        setPicturesLeft(data.picturesLeft ?? PICTURES_PER_DAY);
         setGptLimitUsed(usedHere || Boolean(data.gptGenerationUsedToday ?? data.generationUsedToday));
 
         if (data.interestRegistered) {
@@ -97,6 +103,10 @@ export default function Home() {
           setGptLimitUsed(true);
         }
 
+        if (data.code === 'ALL_PICTURES_USED') {
+          setPicturesLeft(0);
+        }
+
         setError({ code: data.code || 'SYSTEM_ERROR', message: data.error || 'The picture could not be made.' });
         return;
       }
@@ -109,6 +119,7 @@ export default function Home() {
       };
       setLooks((current) => [...current, look].slice(-MOST_LOOKS));
       setShownId(look.id);
+      setPicturesLeft((current) => data.picturesLeft ?? Math.max(0, current - 1));
 
       if (isGpt) {
         markGptLimitUsed();
@@ -179,11 +190,11 @@ export default function Home() {
             />
           </div>
 
-          <ModelSelector selectedModelId={modelId} onModelChange={setModelId} />
+          <ModelSelector selectedModelId={modelId} picturesLeft={picturesLeft} onModelChange={setModelId} />
 
           {isOverLimit && (
             <div className="limit">
-              <p>You have used today’s GPT picture on this device. The two Google models have no limit.</p>
+              <p>You have used today’s GPT picture on this device. You can still use the two Google models.</p>
               <button
                 type="button"
                 className="button"
@@ -200,7 +211,7 @@ export default function Home() {
 
           <button type="button" className="button button--main" onClick={makePicture} disabled={!canGenerate}>
             <WandSparkles size={18} strokeWidth={1.8} aria-hidden="true" />
-            {getButtonLabel({ isProcessing, isOverLimit, person, garment })}
+            {getButtonLabel({ isProcessing, isDone, isOverLimit, person, garment })}
           </button>
 
           <p className="privacy">
@@ -249,16 +260,19 @@ function markGptLimitUsed() {
 
 function getButtonLabel({
   isProcessing,
+  isDone,
   isOverLimit,
   person,
   garment,
 }: {
   isProcessing: boolean;
+  isDone: boolean;
   isOverLimit: boolean;
   person: UploadedImage | null;
   garment: UploadedImage | null;
 }) {
   if (isProcessing) return 'Making the picture';
+  if (isDone) return 'Come back tomorrow for more';
   if (!person && !garment) return 'Add both photos first';
   if (!person) return 'Add a photo of the person';
   if (!garment) return 'Add a photo of the garment';

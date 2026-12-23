@@ -8,6 +8,7 @@ export type ResultErrorCode =
   | 'SAFETY_BLOCKED'
   | 'SAFETY_REVIEW_UNAVAILABLE'
   | 'DAILY_LIMIT_REACHED'
+  | 'ALL_PICTURES_USED'
   | 'AI_SERVICE_ERROR'
   | 'SYSTEM_ERROR';
 
@@ -196,5 +197,6 @@ function getExtension(dataUrl: string) {
 function getErrorTitle(code: ResultErrorCode) {
   if (code === 'SAFETY_BLOCKED' || code === 'SAFETY_REVIEW_UNAVAILABLE') return 'We cannot use these photos';
   if (code === 'DAILY_LIMIT_REACHED') return 'That was today’s GPT picture';
+  if (code === 'ALL_PICTURES_USED') return 'That is all for today';
   return 'No picture this time';
 }

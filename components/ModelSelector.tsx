@@ -1,16 +1,25 @@
 'use client';
 
+import { PICTURES_PER_DAY } from '@/lib/device-guardrails';
 import { TRY_ON_MODELS, type TryOnModelId } from '@/lib/model-catalog';
 
 type ModelSelectorProps = {
   selectedModelId: TryOnModelId;
+  picturesLeft: number;
   onModelChange: (modelId: TryOnModelId) => void;
 };
 
-export default function ModelSelector({ selectedModelId, onModelChange }: ModelSelectorProps) {
+export default function ModelSelector({ selectedModelId, picturesLeft, onModelChange }: ModelSelectorProps) {
   return (
     <fieldset className="models">
-      <legend>AI model</legend>
+      <legend>
+        AI model
+        <span>
+          {picturesLeft < PICTURES_PER_DAY
+            ? `${picturesLeft} of ${PICTURES_PER_DAY} pictures left today`
+            : `${PICTURES_PER_DAY} pictures a day`}
+        </span>
+      </legend>
       {TRY_ON_MODELS.map((model) => (
         <label key={model.id}>
           <input
@@ -24,7 +33,7 @@ export default function ModelSelector({ selectedModelId, onModelChange }: ModelS
             <strong>{model.shortName}</strong>
             <small>{model.description}</small>
           </span>
-          <em>{model.limitLabel}</em>
+          {model.limitLabel && <em>{model.limitLabel}</em>}
         </label>
       ))}
     </fieldset>

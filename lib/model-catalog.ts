@@ -9,7 +9,8 @@ export type TryOnModel = {
   shortName: string;
   provider: string;
   tier: 'value' | 'balanced' | 'quality';
-  limitLabel: string;
+  /** Shown beside the model when it has a limit of its own. */
+  limitLabel?: string;
   description: string;
   referenceMode: 'native-two-image';
 };
@@ -21,7 +22,6 @@ export const TRY_ON_MODELS: TryOnModel[] = [
     shortName: 'Nano Banana 2',
     provider: 'Google',
     tier: 'balanced',
-    limitLabel: 'No limit',
     description: 'By Google. A good first try.',
     referenceMode: 'native-two-image',
   },
@@ -31,7 +31,6 @@ export const TRY_ON_MODELS: TryOnModel[] = [
     shortName: 'Nano Banana',
     provider: 'Google',
     tier: 'value',
-    limitLabel: 'No limit',
     description: 'By Google. Costs the least.',
     referenceMode: 'native-two-image',
   },

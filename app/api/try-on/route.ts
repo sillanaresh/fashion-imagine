@@ -6,10 +6,14 @@ import { assertReadableImage, ImageValidationError } from '@/lib/image-validatio
 import { generateTryOnImage, OpenRouterError } from '@/lib/openrouter';
 import {
   GENERATION_LIMIT_COOKIE,
+  PICTURES_COOKIE,
+  PICTURES_PER_DAY,
+  countPicturesToday,
   getCookieOptions,
   getUtcDayKey,
   secondsUntilNextUtcDay,
 } from '@/lib/device-guardrails';
+import { takeTurn } from '@/lib/address-limit';
 import {
   SafetyReviewError,
   getElegantSafetyMessage,
@@ -60,13 +64,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const picturesMade = countPicturesToday(req.cookies.get(PICTURES_COOKIE)?.value, today);
+
+    if (picturesMade >= PICTURES_PER_DAY) {
+      return NextResponse.json(
+        {
+          code: 'ALL_PICTURES_USED',
+          error: `This device has made its ${PICTURES_PER_DAY} pictures for today. Please come back tomorrow.`,
+        },
+        { status: 429 }
+      );
+    }
+
     const isPremiumModel = requestedModel.tier === 'quality';
 
     if (isPremiumModel && req.cookies.get(GENERATION_LIMIT_COOKIE)?.value === today) {
       return NextResponse.json(
         {
           code: 'DAILY_LIMIT_REACHED',
-          error: 'You have used today’s GPT picture on this device. The two Google models have no limit.',
+          error: 'You have used today’s GPT picture on this device. You can still use the two Google models.',
         },
         { status: 429 }
       );
@@ -102,6 +118,17 @@ export async function POST(req: NextRequest) {
       clothingImage,
     });
 
+    // Taken last, so a request that costs nothing does not use a turn.
+    if (!takeTurn(getAddress(req), today)) {
+      return NextResponse.json(
+        {
+          code: 'ALL_PICTURES_USED',
+          error: 'Too many pictures were asked for from this network today. Please come back tomorrow.',
+        },
+        { status: 429 }
+      );
+    }
+
     const safety = await reviewTryOnSafety({
       apiKey: OPENROUTER_API_KEY,
       images: preparedReferences.images,
@@ -134,8 +161,15 @@ export async function POST(req: NextRequest) {
         name: requestedModel.name,
         referenceMode: requestedModel.referenceMode,
       },
+      picturesLeft: PICTURES_PER_DAY - picturesMade - 1,
       success: true,
     });
+
+    response.cookies.set(
+      PICTURES_COOKIE,
+      `${today}:${picturesMade + 1}`,
+      getCookieOptions(secondsUntilNextUtcDay())
+    );
 
     if (isPremiumModel) {
       response.cookies.set(
@@ -189,6 +223,11 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+/** Vercel writes this header itself, so a visitor cannot choose its value. */
+function getAddress(req: NextRequest) {
+  return req.headers.get('x-real-ip') ?? 'unknown';
 }
 
 async function readJson(req: NextRequest) {

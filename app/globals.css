@@ -246,9 +246,21 @@ ol {
 }
 
 .models legend {
+  width: 100%;
   margin-bottom: 8px;
   padding: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   font-weight: 600;
+}
+
+.models legend span {
+  flex: none;
+  color: var(--color-muted);
+  font-size: 14px;
+  font-weight: 400;
 }
 
 .models label {
