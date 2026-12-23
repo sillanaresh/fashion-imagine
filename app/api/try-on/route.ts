@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { getDefaultTryOnModel, findTryOnModel } from '@/lib/model-catalog';
 import { getImageDataUrlByteLength, isSupportedImageDataUrl } from '@/lib/image-data';
 import { assertReadableImage, ImageValidationError } from '@/lib/image-validation';
-import { generateTryOnImage, OpenRouterError } from '@/lib/openrouter';
+import { generateTryOnImage, isServiceProblem, OpenRouterError } from '@/lib/openrouter';
 import {
   GENERATION_LIMIT_COOKIE,
   PICTURES_COOKIE,
@@ -181,6 +181,23 @@ export async function POST(req: NextRequest) {
 
     return response;
   } catch (error) {
+    if (
+      (error instanceof OpenRouterError || error instanceof SafetyReviewError)
+      && isServiceProblem(error.status)
+      // Some models report a refusal as a failure of their own.
+      && !(error.status >= 500 && isLikelySafetyRefusal(error.message))
+    ) {
+      // 401 means that the key in OPENROUTER_API_KEY needs replacing, and 402 that the account needs credit.
+      console.error(`OpenRouter turned the site away (${error.status}):`, error.message);
+      return NextResponse.json(
+        {
+          code: 'SERVICE_DOWN',
+          error: 'The AI service is not answering right now. Nothing is wrong with your photos. Please try again later.',
+        },
+        { status: 503 }
+      );
+    }
+
     if (error instanceof OpenRouterError) {
       console.error('OpenRouter try-on generation failed:', error.message);
       if (isLikelySafetyRefusal(error.message)) {
@@ -194,7 +211,7 @@ export async function POST(req: NextRequest) {
       }
 
       return NextResponse.json(
-        { code: 'AI_SERVICE_ERROR', error: `AI service error: ${error.message}` },
+        { code: 'AI_SERVICE_ERROR', error: error.message },
         { status: error.status }
       );
     }

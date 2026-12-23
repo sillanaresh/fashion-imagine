@@ -10,6 +10,7 @@ export type ResultErrorCode =
   | 'DAILY_LIMIT_REACHED'
   | 'ALL_PICTURES_USED'
   | 'AI_SERVICE_ERROR'
+  | 'SERVICE_DOWN'
   | 'SYSTEM_ERROR';
 
 export type ResultError = { code: ResultErrorCode; message: string };

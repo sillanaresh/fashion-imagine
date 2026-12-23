@@ -97,6 +97,10 @@ A device can make ten pictures a day, and one of them with GPT. The count is kep
 
 The interest counter is an in-memory server-process counter plus a device cookie. It is useful for local/demo tracing; replace `lib/interest-store.ts` with a durable database, KV store, or analytics event if you need reliable aggregate counts across deploys.
 
+## When no picture can be made
+
+The page says that the AI service is not answering when OpenRouter turns the site away. The server log gives the reason. 401 means that `OPENROUTER_API_KEY` needs a new key, and 402 means that the account needs credit.
+
 ## Privacy Note
 
 This app does not store uploaded images. During generation, both references are sent to OpenRouter and the selected model provider. Do not describe the flow as fully private unless the deployment adds provider-side retention controls, storage guarantees, and user-facing policy text.
