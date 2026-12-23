@@ -1,18 +1,19 @@
 # Fashion Imagine
 
-An AI virtual try-on studio. Upload a person reference and a garment reference, choose an allowlisted image model, and generate a single photorealistic image of the person wearing the garment.
+An AI fitting room. Add a photo of a person and a photo of a garment, and an AI model puts the two together in one picture. Live at [fashion.nareshsilla.com](https://fashion.nareshsilla.com).
 
-## What It Does
+## What it does
 
-1. Upload a clear person photo.
-2. Upload a garment or product image.
-3. Choose a generation route: value, balanced, or premium quality.
-4. Generate, compare before/after, retry, or download the result.
-5. If generation is blocked by safety or the GPT daily limit, the UI explains the next action without exposing raw provider errors.
+1. Add a photo of a person and a photo of a garment. They are made smaller in the browser before they are sent.
+2. Choose one of three models. Two have no limit, and the most expensive one makes one picture a day on each device.
+3. Press the button. A small model checks both photos first, and then the picture is made.
+4. Compare it with the original photo, download it, or make another. Up to 12 pictures from one visit hang on a rail under the result. They stay in that browser tab until it is closed.
+
+A generated picture is a guess. It cannot show the real size or fit, and the page says so.
 
 ## Architecture
 
-- **Next.js App Router** renders the studio UI and exposes `/api/try-on`, `/api/usage`, and `/api/interest`.
+- **Next.js App Router** renders the page and exposes `/api/try-on`, `/api/usage`, and `/api/interest`.
 - **Client image preparation** compresses uploads to JPEG in-browser before sending them.
 - **Server validation** checks request shape, MIME type, image byte size, and decodable image metadata before any provider call.
 - **Safety review** runs a cheap multimodal reviewer before expensive generation and blocks nudity, intimate clothing, sexualized edits, and non-consensual intimate-image attempts.
@@ -36,15 +37,14 @@ OPENROUTER_SAFETY_MODEL=google/gemini-3.1-flash-lite
 Allowlisted routes:
 
 - `google/gemini-3.1-flash-image-preview` - balanced default, native two-reference image flow.
-- `google/gemini-2.5-flash-image` - lowest-cost native two-reference route in the current catalog.
-- `openai/gpt-5.4-image-2` - premium OpenAI quality route currently listed by OpenRouter.
+- `google/gemini-2.5-flash-image` - the cheapest of the three.
+- `openai/gpt-5.4-image-2` - OpenAI's model, limited to one picture a day on each device.
 
 ## Tech Stack
 
 - Next.js 16 with TypeScript
 - React 19
-- Tailwind CSS v4 plus custom CSS tokens
-- Framer Motion
+- One hand-written style sheet, with light and dark colours
 - Sharp for server-side image metadata validation
 - Zod for API request validation
 - Vitest and Playwright for tests
@@ -78,6 +78,7 @@ Open `http://localhost:3000`.
 ```bash
 npm test       # unit tests
 npm run test:e2e
+npm run typecheck
 npm run build
 npm audit
 ```
@@ -107,13 +108,14 @@ app/
   api/try-on/route.ts      API orchestration
   api/usage/route.ts       Device quota/interest status
   api/interest/route.ts    One-count-per-device interest signal
-  globals.css              Design tokens and responsive studio UI
+  globals.css              Colours and layout, light and dark
   layout.tsx               Metadata and root layout
-  page.tsx                 Studio workflow
+  opengraph-image.png      Picture for shared links
+  page.tsx                 The fitting room
 components/
-  ImageUploader.tsx        Drag/drop upload with compression
-  ModelSelector.tsx        Allowlisted generation routes
-  ResultDisplay.tsx        Empty, loading, error, result, compare states
+  ImageUploader.tsx        One photo: choose, drop, shrink, remove
+  ModelSelector.tsx        The three models
+  ResultDisplay.tsx        The picture, the comparison and the rail
 lib/
   image-data.ts            Data URL parsing and byte accounting
   image-validation.ts      Server-side image decode validation

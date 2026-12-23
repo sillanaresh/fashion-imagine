@@ -9,49 +9,41 @@ export type TryOnModel = {
   shortName: string;
   provider: string;
   tier: 'value' | 'balanced' | 'quality';
-  costLabel: string;
-  latencyLabel: string;
+  limitLabel: string;
   description: string;
   referenceMode: 'native-two-image';
-  strengths: string[];
 };
 
 export const TRY_ON_MODELS: TryOnModel[] = [
   {
     id: 'google/gemini-3.1-flash-image-preview',
     name: 'Google: Nano Banana 2',
-    shortName: 'Balanced',
+    shortName: 'Nano Banana 2',
     provider: 'Google',
     tier: 'balanced',
-    costLabel: 'Lower cost',
-    latencyLabel: 'Fast',
-    description: 'Newer Flash image model with native two-reference support.',
+    limitLabel: 'No limit',
+    description: 'By Google. A good first try.',
     referenceMode: 'native-two-image',
-    strengths: ['Native person + garment references', 'Good iteration cost', 'Fast previews'],
   },
   {
     id: 'google/gemini-2.5-flash-image',
     name: 'Google: Nano Banana',
-    shortName: 'Value',
+    shortName: 'Nano Banana',
     provider: 'Google',
     tier: 'value',
-    costLabel: 'Lowest native cost',
-    latencyLabel: 'Fast',
-    description: 'The cheapest native two-image option in the current OpenRouter image catalog.',
+    limitLabel: 'No limit',
+    description: 'By Google. Costs the least.',
     referenceMode: 'native-two-image',
-    strengths: ['Very low cost', 'Native two-image editing', 'Good retry model'],
   },
   {
     id: 'openai/gpt-5.4-image-2',
     name: 'OpenAI: GPT-5.4 Image 2',
-    shortName: 'Quality',
+    shortName: 'GPT-5.4 Image 2',
     provider: 'OpenAI',
     tier: 'quality',
-    costLabel: 'Premium',
-    latencyLabel: 'Slower',
-    description: 'Highest-fidelity OpenAI image model currently listed by OpenRouter.',
+    limitLabel: 'One a day',
+    description: 'By OpenAI. Costs the most.',
     referenceMode: 'native-two-image',
-    strengths: ['Strong instruction following', 'High detail preservation', 'Best for final renders'],
   },
 ];
 
@@ -67,19 +59,4 @@ export function findTryOnModel(modelId: string | undefined | null) {
 
 export function getDefaultTryOnModel(envModelId?: string) {
   return findTryOnModel(envModelId) || findTryOnModel(DEFAULT_TRY_ON_MODEL_ID)!;
-}
-
-export function getPublicModelOptions() {
-  return TRY_ON_MODELS.map((model) => ({
-    id: model.id,
-    name: model.name,
-    shortName: model.shortName,
-    provider: model.provider,
-    tier: model.tier,
-    costLabel: model.costLabel,
-    latencyLabel: model.latencyLabel,
-    description: model.description,
-    referenceMode: model.referenceMode,
-    strengths: model.strengths,
-  }));
 }

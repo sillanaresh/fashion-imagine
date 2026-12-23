@@ -7,9 +7,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
     "test": "vitest run tests",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [
     "ai",
@@ -23,24 +23,16 @@
   "dependencies": {
     "@types/node": "^24.10.0",
     "@types/react": "^19.2.2",
-    "framer-motion": "^12.23.24",
     "lucide-react": "^1.17.0",
-    "next": "^16.2.7",
+    "next": "^16.5.3",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "sharp": "^0.34.5",
+    "sharp": "^0.35.6",
     "typescript": "^5.9.3",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "^1.60.0",
-    "@tailwindcss/postcss": "^4.1.16",
-    "autoprefixer": "^10.4.21",
-    "postcss": "^8.5.15",
-    "tailwindcss": "^4.1.16",
+    "@playwright/test": "^1.64.0",
     "vitest": "^4.1.8"
-  },
-  "overrides": {
-    "postcss": "^8.5.15"
   }
 }
