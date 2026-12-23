@@ -29,6 +29,14 @@ type GenerateTryOnImageInput = {
   images: string[];
 };
 
+/**
+ * True when OpenRouter turned the site away, not the photos: the key is wrong or has expired (401),
+ * the account has no credit (402), there are too many requests (429), or the service itself failed.
+ */
+export function isServiceProblem(status: number) {
+  return status === 401 || status === 402 || status === 429 || status >= 500;
+}
+
 export class OpenRouterError extends Error {
   status: number;
 
@@ -38,6 +46,8 @@ export class OpenRouterError extends Error {
     this.status = status;
   }
 }
+
+const NO_PICTURE = 'The model answered without a picture. Try again, or choose another model.';
 
 export async function generateTryOnImage({
   apiKey,
@@ -83,13 +93,13 @@ export async function generateTryOnImage({
   const message = data.choices?.[0]?.message;
 
   if (!message) {
-    throw new OpenRouterError('No response from AI model');
+    throw new OpenRouterError(NO_PICTURE, 422);
   }
 
   const resultImage = extractGeneratedImage(message);
 
   if (!resultImage) {
-    throw new OpenRouterError('No generated image returned by AI model');
+    throw new OpenRouterError(NO_PICTURE, 422);
   }
 
   return {

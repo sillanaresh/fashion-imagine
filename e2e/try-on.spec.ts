@@ -104,6 +104,16 @@ test('says what went wrong, keeps earlier pictures and offers another try', asyn
   await expect(page.getByAltText('The person wearing the garment')).toBeVisible();
 });
 
+test('does not blame the photos when the AI service is down', async ({ page }, testInfo) => {
+  await mockTryOn(page, 503, { code: 'SERVICE_DOWN', error: 'The AI service is not answering right now. Nothing is wrong with your photos.' });
+  await page.goto('/');
+  await uploadFixturePair(page, testInfo);
+  await page.getByRole('button', { name: 'Make the picture' }).click();
+  await expect(page.getByText('No picture this time')).toBeVisible();
+  await expect(page.getByText('Nothing is wrong with your photos')).toBeVisible();
+  await expect(page.getByText('10 pictures a day')).toBeVisible();
+});
+
 test('explains a refusal by the safety check', async ({ page }, testInfo) => {
   await mockTryOn(page, 422, {
     code: 'SAFETY_BLOCKED',
