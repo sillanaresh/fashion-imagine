@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           code: 'DAILY_LIMIT_REACHED',
-          error: 'Today’s free GPT try-on has already been used on this device. Nano routes are still unlimited, or tap Show interest if you want more GPT generations.',
+          error: 'You have used today’s GPT picture on this device. The two Google models have no limit.',
         },
         { status: 429 }
       );

@@ -1,341 +1,242 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
-import { Bell, CheckCircle2, LockKeyhole, ShieldCheck, Sparkles, WandSparkles } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Bell, WandSparkles } from 'lucide-react';
 import ImageUploader, { type UploadedImage } from '@/components/ImageUploader';
 import ModelSelector from '@/components/ModelSelector';
-import ResultDisplay, { type ResultErrorCode } from '@/components/ResultDisplay';
+import ResultDisplay, { type Look, type ResultError, type ResultErrorCode } from '@/components/ResultDisplay';
 import FashionMark from '@/components/FashionMark';
-import {
-  DEFAULT_TRY_ON_MODEL_ID,
-  TRY_ON_MODELS,
-  type TryOnModelId,
-} from '@/lib/model-catalog';
+import { DEFAULT_TRY_ON_MODEL_ID, TRY_ON_MODELS, type TryOnModelId } from '@/lib/model-catalog';
 
 type TryOnResponse = {
   resultImage?: string;
   error?: string;
   code?: ResultErrorCode;
-  model?: {
-    id: string;
-    name: string;
-    referenceMode: string;
-  };
+  model?: { name: string };
 };
 
 type UsageResponse = {
   generationUsedToday?: boolean;
   gptGenerationUsedToday?: boolean;
   interestRegistered?: boolean;
-  today?: string;
-};
-
-type InterestResponse = {
-  selected?: boolean;
-  registered?: boolean;
 };
 
 const LOCAL_GPT_GENERATION_DAY_KEY = 'fashion-imagine:gpt-generation-day';
 const LOCAL_INTEREST_SELECTED_KEY = 'fashion-imagine:interest-selected';
 
+/** A picture can be a few megabytes, and all of them live in this tab's memory. */
+const MOST_LOOKS = 12;
+
 export default function Home() {
-  const [userImage, setUserImage] = useState<UploadedImage | null>(null);
-  const [clothingImage, setClothingImage] = useState<UploadedImage | null>(null);
-  const [selectedModelId, setSelectedModelId] = useState<TryOnModelId>(DEFAULT_TRY_ON_MODEL_ID);
-  const [resultImage, setResultImage] = useState<string | null>(null);
+  const [person, setPerson] = useState<UploadedImage | null>(null);
+  const [garment, setGarment] = useState<UploadedImage | null>(null);
+  const [modelId, setModelId] = useState<TryOnModelId>(DEFAULT_TRY_ON_MODEL_ID);
+  const [looks, setLooks] = useState<Look[]>([]);
+  const [shownId, setShownId] = useState<number | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [errorCode, setErrorCode] = useState<ResultErrorCode>(null);
-  const [lastModelName, setLastModelName] = useState('No generation yet');
+  const [error, setError] = useState<ResultError | null>(null);
   const [gptLimitUsed, setGptLimitUsed] = useState(false);
   const [interestSelected, setInterestSelected] = useState(false);
-  const [interestRegistered, setInterestRegistered] = useState(false);
   const [isInterestSaving, setIsInterestSaving] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const lastId = useRef(0);
 
-  const selectedModel = useMemo(
-    () => TRY_ON_MODELS.find((model) => model.id === selectedModelId)!,
-    [selectedModelId]
-  );
-  const isPremiumModel = selectedModel.tier === 'quality';
-  const canGenerate = Boolean(userImage && clothingImage && !isProcessing && !(isPremiumModel && gptLimitUsed));
+  const model = useMemo(() => TRY_ON_MODELS.find((item) => item.id === modelId)!, [modelId]);
+  const isGpt = model.tier === 'quality';
+  const isOverLimit = isGpt && gptLimitUsed;
+  const canGenerate = Boolean(person && garment && !isProcessing && !isOverLimit);
 
   useEffect(() => {
-    const today = getTodayKey();
-    const localGptLimitUsed = window.localStorage.getItem(LOCAL_GPT_GENERATION_DAY_KEY) === today;
-    const localInterestSelected = window.localStorage.getItem(LOCAL_INTEREST_SELECTED_KEY) === '1';
-
-    setGptLimitUsed(localGptLimitUsed);
-    setInterestSelected(localInterestSelected);
+    const usedHere = window.localStorage.getItem(LOCAL_GPT_GENERATION_DAY_KEY) === getTodayKey();
+    setGptLimitUsed(usedHere);
+    setInterestSelected(window.localStorage.getItem(LOCAL_INTEREST_SELECTED_KEY) === '1');
 
     fetch('/api/usage')
-      .then((response) => response.ok ? response.json() : null)
+      .then((response) => (response.ok ? response.json() : null))
       .then((data: UsageResponse | null) => {
         if (!data) {
           return;
         }
 
-        const serverGptLimitUsed = Boolean(data.gptGenerationUsedToday ?? data.generationUsedToday);
-        const serverInterestRegistered = Boolean(data.interestRegistered);
-        setGptLimitUsed(serverGptLimitUsed || localGptLimitUsed);
-        setInterestRegistered(serverInterestRegistered);
+        setGptLimitUsed(usedHere || Boolean(data.gptGenerationUsedToday ?? data.generationUsedToday));
 
-        if (serverInterestRegistered) {
+        if (data.interestRegistered) {
           setInterestSelected(true);
           window.localStorage.setItem(LOCAL_INTEREST_SELECTED_KEY, '1');
         }
       })
-      .catch(() => {
-        setGptLimitUsed(localGptLimitUsed);
-      });
+      .catch(() => undefined);
   }, []);
 
-  const handleTryOn = async () => {
-    if (!userImage || !clothingImage) {
-      setError('Upload both a person reference and a garment reference first.');
-      setErrorCode('SYSTEM_ERROR');
-      return;
+  // After the picture's place has taken its full size.
+  useEffect(() => {
+    if (isProcessing) {
+      showStage(stage.current);
     }
+  }, [isProcessing]);
 
-    if (isPremiumModel && gptLimitUsed) {
-      setError('Today’s free GPT try-on has already been used on this device. Nano routes are still unlimited, or tap Show interest if you want more GPT generations.');
-      setErrorCode('DAILY_LIMIT_REACHED');
+  const makePicture = async () => {
+    if (!person || !garment || !canGenerate) {
       return;
     }
 
     setIsProcessing(true);
     setError(null);
-    setErrorCode(null);
-    setResultImage(null);
-    setLastModelName(selectedModel.name);
 
     try {
       const response = await fetch('/api/try-on', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          userImage: userImage.dataUrl,
-          clothingImage: clothingImage.dataUrl,
-          modelId: selectedModel.id,
-        }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userImage: person.dataUrl, clothingImage: garment.dataUrl, modelId: model.id }),
       });
-
-      const data = await response.json() as TryOnResponse;
+      const data = (await response.json().catch(() => ({}))) as TryOnResponse;
 
       if (!response.ok || !data.resultImage) {
-        setErrorCode(data.code || 'SYSTEM_ERROR');
         if (data.code === 'DAILY_LIMIT_REACHED') {
           markGptLimitUsed();
           setGptLimitUsed(true);
         }
-        throw new Error(data.error || 'Failed to generate the try-on.');
+
+        setError({ code: data.code || 'SYSTEM_ERROR', message: data.error || 'The picture could not be made.' });
+        return;
       }
 
-      setResultImage(data.resultImage);
-      setLastModelName(data.model?.name || selectedModel.name);
-      if (isPremiumModel) {
+      const look: Look = {
+        id: ++lastId.current,
+        image: data.resultImage,
+        before: person.dataUrl,
+        modelName: data.model?.name || model.name,
+      };
+      setLooks((current) => [...current, look].slice(-MOST_LOOKS));
+      setShownId(look.id);
+
+      if (isGpt) {
         markGptLimitUsed();
         setGptLimitUsed(true);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong while generating.');
+    } catch {
+      setError({ code: 'SYSTEM_ERROR', message: 'The connection was lost before the picture was ready.' });
     } finally {
       setIsProcessing(false);
     }
   };
 
-  const resetResult = () => {
-    setResultImage(null);
-    setError(null);
-    setErrorCode(null);
-    setLastModelName('No generation yet');
+  const removeLook = (id: number) => {
+    const rest = looks.filter((look) => look.id !== id);
+    setLooks(rest);
+    setShownId(rest.at(-1)?.id ?? null);
   };
 
-  const handleInterestToggle = async () => {
-    const nextSelected = !interestSelected;
-    setInterestSelected(nextSelected);
-    window.localStorage.setItem(LOCAL_INTEREST_SELECTED_KEY, nextSelected ? '1' : '0');
+  const toggleInterest = async () => {
+    const next = !interestSelected;
+    setInterestSelected(next);
+    window.localStorage.setItem(LOCAL_INTEREST_SELECTED_KEY, next ? '1' : '0');
     setIsInterestSaving(true);
 
     try {
-      const response = await fetch('/api/interest', {
+      await fetch('/api/interest', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ interested: nextSelected }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ interested: next }),
       });
-      const data = await response.json() as InterestResponse;
-
-      if (response.ok) {
-        setInterestRegistered(Boolean(data.registered));
-      }
     } catch {
-      setInterestRegistered(interestRegistered || nextSelected);
+      // The button keeps its state on this device even when the count could not be sent.
     } finally {
       setIsInterestSaving(false);
     }
   };
 
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <a className="brand-mark" href="/" aria-label="Fashion Imagine home">
-          <span className="brand-mark__symbol" aria-hidden="true">
-            <FashionMark title="Fashion Imagine" />
-          </span>
-          <strong>Fashion Imagine</strong>
-        </a>
-        <div className="topbar__status" aria-label="Privacy status">
-          <ShieldCheck size={16} strokeWidth={1.8} />
-          <span>No app-side image storage</span>
-        </div>
-      </header>
+    <main className="shell">
+      <a className="brand" href="/" aria-label="Fashion Imagine home">
+        <FashionMark title="" />
+        Fashion Imagine
+      </a>
 
-      <section className="studio-intro" aria-labelledby="studio-title">
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35 }}
-        >
-          <p className="ui-eyebrow">Virtual fitting atelier</p>
-          <h1 id="studio-title">Try the look before it becomes yours.</h1>
-          <p>
-            Upload a person photo and a garment reference. The atelier keeps the workflow spare,
-            routes both images through an allowlisted model, and returns a polished try-on render.
-          </p>
-        </motion.div>
-        <div className="studio-intro__notes" aria-label="Workflow checkpoints">
-          <span><CheckCircle2 size={16} strokeWidth={1.8} /> Preserve the wearer</span>
-          <span><CheckCircle2 size={16} strokeWidth={1.8} /> Respect the garment</span>
-          <span><CheckCircle2 size={16} strokeWidth={1.8} /> Choose the render house</span>
-        </div>
-      </section>
-
-      <section className="studio-grid" aria-label="Virtual try-on studio">
-        <div className="reference-column">
-          <ImageUploader
-            id="person-upload"
-            title="Wearer image"
-            eyebrow="Look 01"
-            helper="Use a clear, well-lit full-body or half-body photo."
-            kind="person"
-            image={userImage}
-            onImageChange={(image) => {
-              setUserImage(image);
-              resetResult();
-            }}
-          />
-          <ImageUploader
-            id="garment-upload"
-            title="Garment image"
-            eyebrow="Look 02"
-            helper="Use a clean product shot, flat lay, or model photo of the garment."
-            kind="garment"
-            image={clothingImage}
-            onImageChange={(image) => {
-              setClothingImage(image);
-              resetResult();
-            }}
-          />
+      <div className="room">
+        <div className="intro">
+          <h1>Try the look before it becomes yours.</h1>
+          <p>Add a photo of a person and a photo of a garment. An AI model puts the two together in one picture.</p>
         </div>
 
-        <ResultDisplay
-          resultImage={resultImage}
-          userImage={userImage}
-          isProcessing={isProcessing}
-          error={error}
-          errorCode={errorCode}
-          modelName={lastModelName}
-          onReset={resetResult}
-          onRetry={handleTryOn}
-          canRetry={Boolean(userImage && clothingImage)}
-        />
-
-        <aside className="control-panel" aria-label="Generation controls">
-          <div className={`generation-action ${isPremiumModel ? 'is-premium' : ''}`}>
-            <div>
-              <p className="ui-eyebrow">Generate</p>
-              <h2>{getActionTitle({ isPremiumModel, gptLimitUsed, userImage, clothingImage })}</h2>
-              <p>{getActionCopy({ isPremiumModel, gptLimitUsed })}</p>
-            </div>
-
-            <button
-              type="button"
-              className="primary-button"
-              onClick={handleTryOn}
-              disabled={!canGenerate}
-              aria-disabled={!canGenerate}
-            >
-              <WandSparkles size={18} strokeWidth={1.8} />
-              {isProcessing ? 'Generating...' : isPremiumModel && gptLimitUsed ? 'GPT preview used' : 'Generate try-on'}
-            </button>
+        <div className="controls">
+          <div className="photos">
+            <ImageUploader
+              id="person-upload"
+              title="The person"
+              helper="Half or full body, in good light"
+              kind="person"
+              image={person}
+              onImageChange={setPerson}
+            />
+            <ImageUploader
+              id="garment-upload"
+              title="The garment"
+              helper="On its own, or worn by someone"
+              kind="garment"
+              image={garment}
+              onImageChange={setGarment}
+            />
           </div>
 
-          <ModelSelector
-            selectedModelId={selectedModelId}
-            onModelChange={(modelId) => {
-              setSelectedModelId(modelId);
-              resetResult();
-            }}
-          />
+          <ModelSelector selectedModelId={modelId} onModelChange={setModelId} />
 
-          {isPremiumModel && (
-            <div className={`limit-interest ${gptLimitUsed ? 'is-active' : ''}`}>
-              <div>
-                <p className="ui-eyebrow">GPT access</p>
-                <h2>{gptLimitUsed ? 'Free GPT used today' : 'One free GPT render today'}</h2>
-                <p>
-                  {gptLimitUsed
-                    ? 'The Nano routes above remain unlimited. Use Show interest only if you want more GPT-quality renders.'
-                    : 'GPT is the premium route, so this demo includes one free GPT render per device each UTC day.'}
-                </p>
-              </div>
+          {isOverLimit && (
+            <div className="limit">
+              <p>You have used today’s GPT picture on this device. The two Google models have no limit.</p>
               <button
                 type="button"
-                className={`interest-button ${interestSelected ? 'is-selected' : ''}`}
-                onClick={handleInterestToggle}
+                className="button"
+                onClick={toggleInterest}
                 disabled={isInterestSaving}
                 aria-pressed={interestSelected}
               >
-                <Bell size={16} strokeWidth={1.8} />
-                {interestSelected ? 'Interest noted' : 'Show interest'}
+                <Bell size={16} strokeWidth={1.8} aria-hidden="true" />
+                {interestSelected ? 'Interest noted' : 'I would like more'}
               </button>
-              <small>
-                {interestRegistered
-                  ? 'Counted once for this device. You can still toggle the button for your own reminder.'
-                  : 'This sends at most one counted GPT-interest signal per device cookie.'}
-              </small>
+              <small>This only adds you to a count, once for this device.</small>
             </div>
           )}
 
-          <div className="generation-summary">
-            <p className="ui-eyebrow">Selected route</p>
-            <h2>{selectedModel.shortName} mode</h2>
-            <p>{selectedModel.description}</p>
-            <ul>
-              {selectedModel.strengths.map((strength) => (
-                <li key={strength}>
-                  <Sparkles size={14} strokeWidth={1.8} />
-                  {strength}
-                </li>
-              ))}
-            </ul>
-          </div>
+          <button type="button" className="button button--main" onClick={makePicture} disabled={!canGenerate}>
+            <WandSparkles size={18} strokeWidth={1.8} aria-hidden="true" />
+            {getButtonLabel({ isProcessing, isOverLimit, person, garment })}
+          </button>
 
-          <div className="privacy-note">
-            <LockKeyhole size={17} strokeWidth={1.8} />
-            <p>
-              This app does not store uploaded images. Generation sends both references to
-              OpenRouter and the selected model provider.
-            </p>
-          </div>
-        </aside>
-      </section>
+          <p className="privacy">
+            Your photos go through OpenRouter to the AI models that check them and make the picture. This site does not
+            keep them.
+          </p>
+        </div>
+
+        <div className="stage-place" ref={stage}>
+          <ResultDisplay
+            looks={looks}
+            shownId={shownId}
+            isProcessing={isProcessing}
+            error={error}
+            canRetry={canGenerate}
+            onShow={(id) => {
+              setShownId(id);
+              setError(null);
+            }}
+            onRemove={removeLook}
+            onRetry={makePicture}
+          />
+        </div>
+      </div>
     </main>
   );
+}
+
+/** On a phone the picture appears below the button, so the page goes to it. */
+function showStage(element: HTMLElement | null) {
+  if (!element || element.getBoundingClientRect().top < window.innerHeight * 0.4) {
+    return;
+  }
+
+  const isCalm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  element.scrollIntoView({ block: 'start', behavior: isCalm ? 'auto' : 'smooth' });
 }
 
 function getTodayKey() {
@@ -346,42 +247,21 @@ function markGptLimitUsed() {
   window.localStorage.setItem(LOCAL_GPT_GENERATION_DAY_KEY, getTodayKey());
 }
 
-function getActionTitle({
-  isPremiumModel,
-  gptLimitUsed,
-  userImage,
-  clothingImage,
+function getButtonLabel({
+  isProcessing,
+  isOverLimit,
+  person,
+  garment,
 }: {
-  isPremiumModel: boolean;
-  gptLimitUsed: boolean;
-  userImage: UploadedImage | null;
-  clothingImage: UploadedImage | null;
+  isProcessing: boolean;
+  isOverLimit: boolean;
+  person: UploadedImage | null;
+  garment: UploadedImage | null;
 }) {
-  if (!userImage || !clothingImage) {
-    return 'Add both references';
-  }
-
-  if (isPremiumModel && gptLimitUsed) {
-    return 'GPT preview used today';
-  }
-
-  return 'Ready to render';
-}
-
-function getActionCopy({
-  isPremiumModel,
-  gptLimitUsed,
-}: {
-  isPremiumModel: boolean;
-  gptLimitUsed: boolean;
-}) {
-  if (!isPremiumModel) {
-    return 'Nano routes are unlimited today. Use them freely for iteration, then switch to GPT if you want a premium pass.';
-  }
-
-  if (gptLimitUsed) {
-    return 'You have used today’s free GPT render on this device. Nano routes are still open for more tries.';
-  }
-
-  return 'This premium GPT route includes one free render per device each UTC day.';
+  if (isProcessing) return 'Making the picture';
+  if (!person && !garment) return 'Add both photos first';
+  if (!person) return 'Add a photo of the person';
+  if (!garment) return 'Add a photo of the garment';
+  if (isOverLimit) return 'Choose another model';
+  return 'Make the picture';
 }

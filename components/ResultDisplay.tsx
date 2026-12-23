@@ -1,237 +1,200 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { AlertTriangle, Columns2, Download, RefreshCcw, RotateCcw, ShieldCheck, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Download, RefreshCcw, Trash2 } from 'lucide-react';
 import { FASHION_FACTS } from '@/lib/fashion-facts';
-import type { UploadedImage } from './ImageUploader';
 
 export type ResultErrorCode =
   | 'SAFETY_BLOCKED'
   | 'SAFETY_REVIEW_UNAVAILABLE'
   | 'DAILY_LIMIT_REACHED'
   | 'AI_SERVICE_ERROR'
-  | 'SYSTEM_ERROR'
-  | null;
+  | 'SYSTEM_ERROR';
+
+export type ResultError = { code: ResultErrorCode; message: string };
+
+/** One finished picture, with the photo it was made from. */
+export type Look = { id: number; image: string; before: string; modelName: string };
 
 type ResultDisplayProps = {
-  resultImage: string | null;
-  userImage: UploadedImage | null;
+  looks: Look[];
+  shownId: number | null;
   isProcessing: boolean;
-  error: string | null;
-  errorCode: ResultErrorCode;
-  modelName: string;
-  onReset: () => void;
-  onRetry: () => void;
+  error: ResultError | null;
   canRetry: boolean;
+  onShow: (id: number) => void;
+  onRemove: (id: number) => void;
+  onRetry: () => void;
 };
 
 export default function ResultDisplay({
-  resultImage,
-  userImage,
+  looks,
+  shownId,
   isProcessing,
   error,
-  errorCode,
-  modelName,
-  onReset,
-  onRetry,
   canRetry,
+  onShow,
+  onRemove,
+  onRetry,
 }: ResultDisplayProps) {
-  const [view, setView] = useState<'result' | 'compare'>('result');
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [factIndex, setFactIndex] = useState(0);
-  const canCompare = Boolean(resultImage && userImage);
-  const loadingStage = getLoadingStage(elapsedSeconds);
-  const errorPresentation = getErrorPresentation(errorCode);
+  const [isComparing, setIsComparing] = useState(false);
+  const shown = looks.find((look) => look.id === shownId) ?? null;
+  const isIdle = !isProcessing && !error;
+  const rail = useRef<HTMLOListElement>(null);
 
+  // On a phone the rail is wider than the screen, so it moves along to the picture that is shown.
   useEffect(() => {
-    if (!isProcessing) {
-      setElapsedSeconds(0);
-      return;
+    const list = rail.current;
+    const item = list?.querySelector('[aria-current="true"]')?.parentElement;
+    if (list && item) {
+      list.scrollLeft = item.offsetLeft - list.offsetLeft - (list.clientWidth - item.clientWidth) / 2;
     }
-
-    const startedAt = Date.now();
-    const timer = window.setInterval(() => {
-      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
-    }, 1000);
-
-    return () => window.clearInterval(timer);
-  }, [isProcessing]);
-
-  useEffect(() => {
-    if (!isProcessing) {
-      setFactIndex(0);
-      return;
-    }
-
-    const factTimer = window.setInterval(() => {
-      setFactIndex((current) => (current + 1) % FASHION_FACTS.length);
-    }, 7600);
-
-    return () => window.clearInterval(factTimer);
-  }, [isProcessing]);
+  }, [shownId, looks.length, isIdle]);
 
   return (
-    <section className="result-stage" aria-label="Generated try-on result">
-      <div className="result-stage__header">
-        <div>
-          <p className="ui-eyebrow">Output</p>
-          <h2>Generated fitting</h2>
-        </div>
-        <div className="result-tabs" role="tablist" aria-label="Result view">
-          <button
-            type="button"
-            className={view === 'result' ? 'is-active' : ''}
-            onClick={() => setView('result')}
-            role="tab"
-            aria-selected={view === 'result'}
-          >
-            <Sparkles size={15} strokeWidth={1.8} />
-            Result
-          </button>
-          <button
-            type="button"
-            className={view === 'compare' ? 'is-active' : ''}
-            onClick={() => setView('compare')}
-            disabled={!canCompare}
-            role="tab"
-            aria-selected={view === 'compare'}
-          >
-            <Columns2 size={15} strokeWidth={1.8} />
-            Compare
-          </button>
-        </div>
-      </div>
-
-      <div className="result-canvas">
-        {isProcessing && (
-          <div className="result-loading" aria-live="polite">
-            <div className="result-loading__status">
-              <span className="spinner" aria-hidden="true" />
-              <div>
-                <strong>{loadingStage.title}</strong>
-                <p>{loadingStage.copy}</p>
-              </div>
-              <span className="generation-timer">{elapsedSeconds}s</span>
-            </div>
-
-            <div className="fashion-fact-roller" aria-label="Fashion fact while rendering">
-              <p className="ui-eyebrow">While the atelier works</p>
-              <div className="fashion-fact-roller__window">
-                <span>{FASHION_FACTS[factIndex]}</span>
-              </div>
-            </div>
-          </div>
-        )}
+    <section className="stage" aria-label="The picture">
+      <div className="stage__view" aria-live="polite">
+        {isProcessing && <Waiting />}
 
         {!isProcessing && error && (
-          <div className={`result-empty is-error ${errorPresentation.className}`} aria-live="polite">
-            {errorPresentation.icon === 'shield' ? (
-              <ShieldCheck size={30} strokeWidth={1.6} />
-            ) : (
-              <AlertTriangle size={30} strokeWidth={1.6} />
-            )}
-            <strong>{errorPresentation.title}</strong>
-            <p>{error}</p>
-            <small>{errorPresentation.hint}</small>
+          <div className="stage__message">
+            <strong>{getErrorTitle(error.code)}</strong>
+            <p>{error.message}</p>
+            <button type="button" className="button" onClick={onRetry} disabled={!canRetry}>
+              <RefreshCcw size={16} strokeWidth={1.8} aria-hidden="true" />
+              Try again
+            </button>
           </div>
         )}
 
-        {!isProcessing && !error && !resultImage && (
-          <div className="result-empty">
-            <Sparkles size={28} strokeWidth={1.6} />
-            <strong>Ready for a fitting</strong>
-            <p>Upload both references, choose a model, then generate the final try-on.</p>
+        {isIdle && !shown && (
+          <div className="stage__message is-empty">
+            <Hanger />
+            <p>Your picture will hang here.</p>
           </div>
         )}
 
-        {!isProcessing && !error && resultImage && view === 'result' && (
-          <img src={resultImage} alt="Generated virtual try-on" className="result-image" />
-        )}
+        {isIdle && shown && !isComparing && <img src={shown.image} alt="The person wearing the garment" />}
 
-        {!isProcessing && !error && resultImage && view === 'compare' && userImage && (
-          <div className="compare-grid">
+        {isIdle && shown && isComparing && (
+          <div className="stage__pair">
             <figure>
-              <img src={userImage.dataUrl} alt="Original person reference" />
+              <img src={shown.before} alt="The photo you added" />
               <figcaption>Before</figcaption>
             </figure>
             <figure>
-              <img src={resultImage} alt="Generated try-on comparison" />
+              <img src={shown.image} alt="The person wearing the garment" />
               <figcaption>After</figcaption>
             </figure>
           </div>
         )}
       </div>
 
-      <div className="result-stage__footer">
-        <div className="result-model">
-          <span>{modelName}</span>
-          <small>Native two-reference</small>
-        </div>
-        <div className="result-actions">
-          {resultImage && (
-            <a className="secondary-button" href={resultImage} download="fashion-imagine-result.jpg">
-              <Download size={16} strokeWidth={1.8} />
+      {isIdle && shown && (
+        <div className="stage__bar">
+          <p>
+            Made by {shown.modelName.replace(/^(Google|OpenAI): /, '')}. It is a guess, so it cannot show the real size or
+            fit.
+          </p>
+          <div className="stage__actions">
+            <button
+              type="button"
+              className="button"
+              aria-pressed={isComparing}
+              onClick={() => setIsComparing((current) => !current)}
+            >
+              Compare
+            </button>
+            <a className="button" href={shown.image} download={`fashion-look-${shown.id}.${getExtension(shown.image)}`}>
+              <Download size={16} strokeWidth={1.8} aria-hidden="true" />
               Download
             </a>
-          )}
-          <button type="button" className="secondary-button" onClick={onReset} disabled={!resultImage && !error}>
-            <RotateCcw size={16} strokeWidth={1.8} />
-            Clear
-          </button>
-          <button type="button" className="secondary-button" onClick={onRetry} disabled={!canRetry || isProcessing}>
-            <RefreshCcw size={16} strokeWidth={1.8} />
-            Retry
-          </button>
+            <button type="button" className="button" onClick={onRetry} disabled={!canRetry}>
+              <RefreshCcw size={16} strokeWidth={1.8} aria-hidden="true" />
+              Make another
+            </button>
+            <button type="button" className="button" aria-label="Remove this picture" onClick={() => onRemove(shown.id)}>
+              <Trash2 size={16} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
+
+      {looks.length > 1 && (
+        <div className="rail">
+          <ol ref={rail}>
+            {looks.map((look, index) => (
+              <li key={look.id}>
+                <button
+                  type="button"
+                  aria-label={`Picture ${index + 1}, made by ${look.modelName}`}
+                  aria-current={look.id === shownId && isIdle}
+                  onClick={() => onShow(look.id)}
+                >
+                  <Hanger />
+                  <img src={look.image} alt="" />
+                </button>
+              </li>
+            ))}
+          </ol>
+          <p>These pictures stay in this tab until you close it. Download the ones you want to keep.</p>
+        </div>
+      )}
     </section>
   );
 }
 
-function getLoadingStage(elapsedSeconds: number) {
-  if (elapsedSeconds >= 45) {
-    return {
-      title: 'Still rendering',
-      copy: 'Our digital experts are still pinning fabric in place. Premium models take their sweet, expensive time.',
-    };
-  }
+function Waiting() {
+  const [seconds, setSeconds] = useState(0);
 
-  if (elapsedSeconds >= 20) {
-    return {
-      title: 'Refining fabric and fit',
-      copy: 'This is normal for high-fidelity try-ons. We are guarding the wearer and preserving the garment details.',
-    };
-  }
+  useEffect(() => {
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
-  return {
-    title: 'Atelier in progress',
-    copy: 'Our digital experts are processing the look. It may take a little while; the fabric committee is very serious.',
-  };
+  return (
+    <div className="stage__message">
+      <span className="is-swinging">
+        <Hanger />
+      </span>
+      <strong>{seconds < 45 ? 'Making your picture' : 'Still working on it'}</strong>
+      <p>
+        {seconds < 45
+          ? 'The photos are checked first, and then the picture is made.'
+          : 'Some pictures take longer than others.'}{' '}
+        <span className="seconds" aria-hidden="true">
+          {seconds} s
+        </span>
+      </p>
+      <p className="fact" aria-live="off">
+        {FASHION_FACTS[Math.floor(seconds / 8) % FASHION_FACTS.length]}
+      </p>
+    </div>
+  );
 }
 
-function getErrorPresentation(errorCode: ResultErrorCode) {
-  if (errorCode === 'SAFETY_BLOCKED' || errorCode === 'SAFETY_REVIEW_UNAVAILABLE') {
-    return {
-      className: 'is-safety',
-      icon: 'shield',
-      title: 'We cannot process this look',
-      hint: 'Use clear, non-explicit fashion references. The app blocks intimate or sexualized edits before generation.',
-    };
-  }
+function Hanger() {
+  return (
+    <svg className="hanger" viewBox="0 0 64 40" fill="none" aria-hidden="true">
+      <path
+        d="M27 8a5 5 0 1 1 7.4 4.4C32.900 13.200 32 14.400 32 16v2L6.500 32.500A2.600 2.600 0 0 0 7.800 37.400h48.400a2.600 2.600 0 0 0 1.300-4.900L32 18"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
-  if (errorCode === 'DAILY_LIMIT_REACHED') {
-    return {
-      className: 'is-limit',
-      icon: 'alert',
-      title: 'Daily preview used',
-      hint: 'One complimentary generation is available per device each UTC day.',
-    };
-  }
+function getExtension(dataUrl: string) {
+  const type = /^data:image\/(\w+)/.exec(dataUrl)?.[1] ?? 'png';
+  return type === 'jpeg' ? 'jpg' : type;
+}
 
-  return {
-    className: 'is-system',
-    icon: 'alert',
-    title: 'Generation failed',
-    hint: 'You can retry with clearer references or another model.',
-  };
+function getErrorTitle(code: ResultErrorCode) {
+  if (code === 'SAFETY_BLOCKED' || code === 'SAFETY_REVIEW_UNAVAILABLE') return 'We cannot use these photos';
+  if (code === 'DAILY_LIMIT_REACHED') return 'That was today’s GPT picture';
+  return 'No picture this time';
 }

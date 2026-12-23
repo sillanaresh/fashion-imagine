@@ -5,142 +5,148 @@ import path from 'node:path';
 const fixtureBase64 = 'iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAIAAAAC64paAAAAI0lEQVR4nGP8z0A+YKJA76jmUc2jmkc1j2oe1TxqkwEA8rQCHfF9QJUAAAAASUVORK5CYII=';
 const resultDataUrl = `data:image/png;base64,${fixtureBase64}`;
 
-test('generates a try-on result from two uploaded references', async ({ page }, testInfo) => {
-  await mockTryOn(page, 200, {
-    resultImage: resultDataUrl,
-    model: {
-      id: 'google/gemini-3.1-flash-image-preview',
-      name: 'Mock Balanced Model',
-      referenceMode: 'native-two-image',
-    },
-    success: true,
-  });
+const model = { id: 'google/gemini-3.1-flash-image-preview', name: 'Google: Mock Model', referenceMode: 'native-two-image' };
 
+test('makes a picture from two photos, compares it and downloads it', async ({ page }, testInfo) => {
+  await mockTryOn(page, 200, { resultImage: resultDataUrl, model });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Generate try-on' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Add both photos first' })).toBeDisabled();
 
   await uploadFixturePair(page, testInfo);
-  await expect(page.getByRole('button', { name: 'Generate try-on' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Make the picture' }).click();
 
-  await page.getByRole('button', { name: 'Generate try-on' }).click();
-  await expect(page.getByAltText('Generated virtual try-on')).toBeVisible();
-  await expect(page.getByText('Mock Balanced Model')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'fashion-imagine-result.jpg');
+  await expect(page.getByAltText('The person wearing the garment')).toBeVisible();
+  await expect(page.getByText('Made by Mock Model.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'fashion-look-1.png');
 
-  await page.getByRole('tab', { name: 'Compare' }).click();
+  await page.getByRole('button', { name: 'Compare' }).click();
   await expect(page.getByText('Before', { exact: true })).toBeVisible();
   await expect(page.getByText('After', { exact: true })).toBeVisible();
 });
 
-test('shows an actionable error when the API fails', async ({ page }, testInfo) => {
-  await mockTryOn(page, 500, {
-    error: 'Mock provider failure',
-  });
-
+test('keeps the pictures of a visit on the rail', async ({ page }, testInfo) => {
+  await mockTryOn(page, 200, { resultImage: resultDataUrl, model });
   await page.goto('/');
   await uploadFixturePair(page, testInfo);
-  await page.getByRole('button', { name: 'Generate try-on' }).click();
+  await page.getByRole('button', { name: 'Make the picture' }).click();
+  await expect(page.getByRole('link', { name: 'Download' })).toBeVisible();
+  await expect(page.locator('.rail')).toBeHidden();
 
-  await expect(page.getByText('Generation failed')).toBeVisible();
-  await expect(page.getByText('Mock provider failure')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Retry' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Make another' }).click();
+  await expect(page.getByRole('button', { name: /^Picture \d/ })).toHaveCount(2);
+  await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'fashion-look-2.png');
+
+  // Changing a photo keeps the pictures already made.
+  await page.getByRole('button', { name: 'Remove the photo of the garment' }).click();
+  await expect(page.getByRole('button', { name: 'Add a photo of the garment' })).toBeDisabled();
+  await page.getByRole('button', { name: /^Picture 1/ }).click();
+  await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'fashion-look-1.png');
+
+  await page.getByRole('button', { name: 'Remove this picture' }).click();
+  await expect(page.locator('.rail')).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'fashion-look-2.png');
 });
 
-test('shows a safety-specific refusal when references are blocked', async ({ page }, testInfo) => {
+test('brings the picture into view on a phone', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockTryOn(page, 200, { resultImage: resultDataUrl, model }, 700);
+  await page.goto('/');
+  await uploadFixturePair(page, testInfo);
+  await page.getByRole('button', { name: 'Make the picture' }).click();
+  await expect(page.getByText('Making your picture')).toBeInViewport();
+  await expect(page.getByAltText('The person wearing the garment')).toBeInViewport({ ratio: 0.9 });
+});
+
+test('puts a cut-out garment on white, not on black', async ({ page }, testInfo) => {
+  let sent = '';
+  await page.route('**/api/try-on', async (route) => {
+    sent = (route.request().postDataJSON() as { clothingImage: string }).clothingImage;
+    await route.fulfill({ json: { resultImage: resultDataUrl, model } });
+  });
+  await page.goto('/');
+  const clear = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 40;
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.setInputFiles('#person-upload', await writePngFixture(testInfo, 'person.png'));
+  await page.setInputFiles('#garment-upload', { name: 'cut-out.png', mimeType: 'image/png', buffer: Buffer.from(clear, 'base64') });
+  await page.getByRole('button', { name: 'Make the picture' }).click();
+  await expect(page.getByRole('link', { name: 'Download' })).toBeVisible();
+
+  const pixel = await page.evaluate(async (src) => {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    return [...context.getImageData(5, 5, 1, 1).data];
+  }, sent);
+  expect(pixel).toEqual([255, 255, 255, 255]);
+});
+
+test('says what went wrong, keeps earlier pictures and offers another try', async ({ page }, testInfo) => {
+  await mockTryOn(page, 200, { resultImage: resultDataUrl, model });
+  await page.goto('/');
+  await uploadFixturePair(page, testInfo);
+  await page.getByRole('button', { name: 'Make the picture' }).click();
+  await page.getByRole('button', { name: 'Make another' }).click();
+  await expect(page.getByRole('button', { name: /^Picture \d/ })).toHaveCount(2);
+
+  await page.unroute('**/api/try-on');
+  await mockTryOn(page, 500, { error: 'Mock provider failure' });
+  await page.getByRole('button', { name: 'Make another' }).click();
+  await expect(page.getByText('No picture this time')).toBeVisible();
+  await expect(page.getByText('Mock provider failure')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  await page.getByRole('button', { name: /^Picture 1/ }).click();
+  await expect(page.getByAltText('The person wearing the garment')).toBeVisible();
+});
+
+test('explains a refusal by the safety check', async ({ page }, testInfo) => {
   await mockTryOn(page, 422, {
     code: 'SAFETY_BLOCKED',
     error: 'We cannot process this look because one of the references appears to include nudity or sexual content.',
   });
-
   await page.goto('/');
   await uploadFixturePair(page, testInfo);
-  await page.getByRole('button', { name: 'Generate try-on' }).click();
-
-  await expect(page.getByText('We cannot process this look', { exact: true })).toBeVisible();
-  await expect(page.getByText('non-explicit fashion references')).toBeVisible();
+  await page.getByRole('button', { name: 'Make the picture' }).click();
+  await expect(page.getByText('We cannot use these photos')).toBeVisible();
+  await expect(page.getByText('nudity or sexual content')).toBeVisible();
 });
 
-test('moves long-running generation feedback to the top and shows rolling facts', async ({ page }, testInfo) => {
-  await mockTryOn(page, 200, {
-    resultImage: resultDataUrl,
-    model: {
-      id: 'google/gemini-3.1-flash-image-preview',
-      name: 'Mock Balanced Model',
-      referenceMode: 'native-two-image',
-    },
-    success: true,
-  }, 900);
-
-  await page.goto('/');
-  await uploadFixturePair(page, testInfo);
-  await page.getByRole('button', { name: 'Generate try-on' }).click();
-
-  await expect(page.getByText('Atelier in progress')).toBeVisible();
-  await expect(page.getByText('While the atelier works')).toBeVisible();
-  await expect(page.getByText('global fashion notes')).toBeHidden();
-});
-
-test('keeps Nano routes unlimited and gates only the GPT route after the daily limit', async ({ page }, testInfo) => {
+test('limits only the GPT model after its daily picture', async ({ page }, testInfo) => {
   let interestSignals = 0;
-
-  await page.route('**/api/usage', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        gptGenerationUsedToday: true,
-        interestRegistered: false,
-        today: '2026-06-02',
-      }),
-    });
-  });
-
+  await page.route('**/api/usage', (route) =>
+    route.fulfill({ json: { gptGenerationUsedToday: true, interestRegistered: false, today: '2026-06-02' } }));
   await page.route('**/api/interest', async (route) => {
-    const body = route.request().postDataJSON() as { interested: boolean };
-
-    if (body.interested) {
-      interestSignals += 1;
-    }
-
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        selected: body.interested,
-        registered: interestSignals > 0,
-        countedThisRequest: body.interested && interestSignals === 1,
-      }),
-    });
+    const { interested } = route.request().postDataJSON() as { interested: boolean };
+    interestSignals += interested ? 1 : 0;
+    await route.fulfill({ json: { selected: interested, registered: interestSignals > 0 } });
   });
 
   await page.goto('/');
   await uploadFixturePair(page, testInfo);
+  await expect(page.getByRole('button', { name: 'Make the picture' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'I would like more' })).toBeHidden();
 
-  await expect(page.getByRole('button', { name: 'Generate try-on' })).toBeEnabled();
-  await expect(page.getByText('Nano routes are unlimited today')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Show interest' })).toBeHidden();
+  await page.locator('input[value="openai/gpt-5.4-image-2"]').check();
+  await expect(page.getByRole('button', { name: 'Choose another model' })).toBeDisabled();
+  await expect(page.getByText('You have used today’s GPT picture')).toBeVisible();
 
-  await page.locator('input[value="openai/gpt-5.4-image-2"]').check({ force: true });
-
-  await expect(page.getByRole('button', { name: 'GPT preview used' })).toBeDisabled();
-  await expect(page.getByText('Free GPT used today')).toBeVisible();
-
-  await page.getByRole('button', { name: 'Show interest' }).click();
-  await expect(page.getByRole('button', { name: 'Interest noted' })).toBeVisible();
-  await expect(page.getByText('Counted once for this device')).toBeVisible();
-
+  await page.getByRole('button', { name: 'I would like more' }).click();
+  await expect(page.getByRole('button', { name: 'Interest noted' })).toBeEnabled();
   await page.getByRole('button', { name: 'Interest noted' }).click();
-  await expect(page.getByRole('button', { name: 'Show interest' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'I would like more' })).toBeVisible();
   expect(interestSignals).toBe(1);
 });
 
-test('rejects non-image uploads before generation', async ({ page }, testInfo) => {
+test('rejects a file that is not a picture', async ({ page }, testInfo) => {
   await page.goto('/');
-  const invalidFile = await writeTextFixture(testInfo, 'not-image.txt', 'not an image');
-
-  await page.setInputFiles('#person-upload', invalidFile);
+  await page.setInputFiles('#person-upload', await writeTextFixture(testInfo, 'not-image.txt', 'not an image'));
   await expect(page.getByText('Choose an image file')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Generate try-on' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Add both photos first' })).toBeDisabled();
 });
 
 for (const width of [320, 375, 414, 768]) {
