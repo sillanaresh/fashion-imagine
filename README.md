@@ -5,7 +5,7 @@ An AI fitting room. Add a photo of a person and a photo of a garment, and an AI 
 ## What it does
 
 1. Add a photo of a person and a photo of a garment. They are made smaller in the browser before they are sent.
-2. Choose one of three models. Two have no limit, and the most expensive one makes one picture a day on each device.
+2. Choose one of three models. Each device can make ten pictures a day, and only one of them with the most expensive model.
 3. Press the button. A small model checks both photos first, and then the picture is made.
 4. Compare it with the original photo, download it, or make another. Up to 12 pictures from one visit hang on a rail under the result. They stay in that browser tab until it is closed.
 
@@ -17,7 +17,7 @@ A generated picture is a guess. It cannot show the real size or fit, and the pag
 - **Client image preparation** compresses uploads to JPEG in-browser before sending them.
 - **Server validation** checks request shape, MIME type, image byte size, and decodable image metadata before any provider call.
 - **Safety review** runs a cheap multimodal reviewer before expensive generation and blocks nudity, intimate clothing, sexualized edits, and non-consensual intimate-image attempts.
-- **Device guardrails** use same-site cookies plus client local storage to allow one successful GPT generation per device per UTC day. The two Nano/Gemini routes are unlimited.
+- **Limits** (`lib/device-guardrails.ts`, `lib/address-limit.ts`) allow ten pictures per device per UTC day, one of them with GPT, and 30 requests per network address.
 - **Interest signal** records one counted GPT-interest signal per device cookie for people who want more premium GPT generations.
 - **Model catalog** lives in `lib/model-catalog.ts`, keeping provider routes allowlisted and explainable.
 - **Reference preparation** sends the person and garment as native two-image references.
@@ -93,7 +93,7 @@ The app uses three layers:
 - A strict safety-review prompt through `OPENROUTER_SAFETY_MODEL`; inconclusive review fails closed.
 - Provider refusal mapping, so moderation/policy errors become the same elegant safety state in the UI.
 
-The daily limit only applies to the premium GPT route. The Nano/Gemini routes remain unlimited for iteration. The GPT limit is best-effort per browser/device and uses cookies plus local storage, which is appropriate for a lightweight demo but not a substitute for authenticated server-side quotas if the app becomes public at scale.
+A device can make ten pictures a day, and one of them with GPT. The count is kept in cookies, so clearing them resets it. A second limit counts requests from each network address, which slows down scripts that ignore cookies. It lives in the memory of one server process, so it is not a guarantee. Set a spending limit on the OpenRouter key: that is the only limit nobody can get around.
 
 The interest counter is an in-memory server-process counter plus a device cookie. It is useful for local/demo tracing; replace `lib/interest-store.ts` with a durable database, KV store, or analytics event if you need reliable aggregate counts across deploys.
 

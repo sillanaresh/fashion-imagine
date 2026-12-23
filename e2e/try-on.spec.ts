@@ -142,6 +142,35 @@ test('limits only the GPT model after its daily picture', async ({ page }, testI
   expect(interestSignals).toBe(1);
 });
 
+test('counts the pictures of the day and stops at the last one', async ({ page }, testInfo) => {
+  await page.route('**/api/usage', (route) => route.fulfill({ json: { picturesLeft: 2 } }));
+  let left = 2;
+  await page.route('**/api/try-on', (route) =>
+    route.fulfill({ json: { resultImage: resultDataUrl, model, picturesLeft: (left -= 1) } }));
+  await page.goto('/');
+  await uploadFixturePair(page, testInfo);
+  await expect(page.getByText('2 of 10 pictures left today')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Make the picture' }).click();
+  await expect(page.getByText('1 of 10 pictures left today')).toBeVisible();
+  await page.getByRole('button', { name: 'Make another' }).click();
+  await expect(page.getByText('0 of 10 pictures left today')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Come back tomorrow for more' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Make another' })).toBeDisabled();
+  await expect(page.getByRole('link', { name: 'Download' })).toBeVisible();
+});
+
+test('refuses on the server once the day is used up', async ({ request }) => {
+  const today = new Date().toISOString().slice(0, 10);
+  const photo = `data:image/png;base64,${fixtureBase64}`;
+  const response = await request.post('/api/try-on', {
+    headers: { cookie: `fi_pictures=${today}:10` },
+    data: { userImage: photo, clothingImage: photo, modelId: model.id },
+  });
+  expect(response.status()).toBe(429);
+  expect((await response.json()).code).toBe('ALL_PICTURES_USED');
+});
+
 test('rejects a file that is not a picture', async ({ page }, testInfo) => {
   await page.goto('/');
   await page.setInputFiles('#person-upload', await writeTextFixture(testInfo, 'not-image.txt', 'not an image'));
